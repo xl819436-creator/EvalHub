@@ -58,7 +58,7 @@ docker compose up --build -d
 
 ### 创建、执行和评分的可复现实验
 
-在仓库根目录执行 `python -m pytest -q`。Python 3.12 本地全量 202 项通过。只看新增场景可运行
+在仓库根目录执行 `python -m pytest -q`。Python 3.12 本地全量 207 项通过。只看新增场景可运行
 `python -m pytest -q tests/test_creation_and_races.py tests/test_schema_contract.py`。
 
 - 给 `POST /datasets` 和 `POST /evaluations` 传 `Idempotency-Key`（1–128 位英文字母、数字、下划线或连字符）。SQLite 在同一短事务内保存资源、规范化请求摘要与创建响应。同接口同键同内容回放原响应，参数冲突返回 409，当前进度请用 GET 查询。键按接口隔离，单用户本地使用，暂无租户和过期机制。可另传 `X-Request-Id` 追踪调用。
@@ -79,6 +79,18 @@ docker compose up --build -d
 ```
 
 若标准答案和模型输出都是普通文本 `Mock response: hi`，内容得 1、格式得 0，综合分 0.5，该样本失败。mock 与 dummy 仍为本地同步执行，不会发起付费调用。
+
+### 排队与执行耗时
+
+运行 `python -m scripts.benchmark_concurrency --arrival-rate 200 --total 50`，在同一到达率下比较三种并发度。每条从计划到达到结束分为调度滞后、等待信号量、持有信号量执行三个区间。各区间单独计算 P95，不能相加求总 P95。[原始 JSONL](docs/benchmark_clocks.jsonl) 是 Windows 和 Python 3.12 的单轮模拟结果。
+
+|并发|执行 P95 (ms)|排队 P95 (ms)|端到端 P95 (ms)|评分通过数/秒|
+|---:|---:|---:|---:|---:|
+|1|16.09|482.30|499.27|58.44|
+|5|15.71|15.04|25.30|172.02|
+|10|15.52|0.01|25.69|171.47|
+
+每秒计划到达 200 条，刻意设置 10% 内容错误。`p95_ms` 沿用历史的执行耗时定义。调度粒度会影响实际到达时刻和模拟等待时长。该脚本没有请求外部模型，没有测量供应商限流，不能推断真实服务上限。
 
 ### 历史基线
 

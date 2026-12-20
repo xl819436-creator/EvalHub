@@ -5,6 +5,8 @@
 - 实验环境：Windows、Python 3.11.15（conda 环境 `evalhub-py311`）、50 条 Mock 评测数据
 - 原则：本报告只记录本机实际运行得到的数字；没有测过的性能指标一律不写。
 
+> 下文为历史批量实验。历史单条 P95 从取得信号量后开始算，未计排队时间。新脚本默认输出 JSON，另支持 `--arrival-rate 200`。见 [分段计时结果](benchmark_clocks.jsonl)。复跑时请将输出写入新文件，以保留原始记录。
+
 ## 1. 实验方法
 
 - 固定 50 条 Mock 评测数据，使用 Exact Match 评分；
@@ -23,7 +25,7 @@ python -m scripts.benchmark_concurrency
 脚本直接打印 3 行结果；如需对照原始文件，请把输出重定向保存：
 
 ```powershell
-python -m scripts.benchmark_concurrency | Tee-Object -FilePath docs/benchmark_raw.txt
+python -m scripts.benchmark_concurrency | Tee-Object -FilePath docs/benchmark_rerun.jsonl
 ```
 
 ## 2. 原始输出（benchmark_raw.txt 原文）
