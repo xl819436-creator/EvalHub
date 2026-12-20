@@ -12,8 +12,8 @@ class DatasetService:
     def __init__(self, repository: DatasetRepository) -> None:
         self._repository = repository
 
-    def create(self, payload: DatasetCreate) -> DatasetOut:
-        return self._repository.create(payload)
+    def create(self, payload: DatasetCreate, key: str | None = None) -> DatasetOut:
+        return self._repository.create(payload, key)
 
     def get(self, dataset_id: str) -> DatasetOut:
         dataset = self._repository.get(dataset_id)

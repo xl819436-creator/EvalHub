@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 import uuid
 
@@ -15,7 +16,9 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
     """为每个请求生成 request_id，并输出 method/path/status/elapsed_ms。"""
 
     async def dispatch(self, request: Request, call_next):
-        request_id = str(uuid.uuid4())
+        request_id = request.headers.get("X-Request-Id", "")
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,96}", request_id):
+            request_id = str(uuid.uuid4())
         request.state.request_id = request_id
         started = time.perf_counter()
         response = await call_next(request)

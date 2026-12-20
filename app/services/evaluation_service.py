@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import json
+import uuid
+
+from sqlalchemy import select
 
 from sqlalchemy.orm import Session
 
 from app.core.errors import BadRequestError, NotFoundError
 from app.models.dataset import Dataset
 from app.models.evaluation import EvaluationJob, EvaluationRun
+from app.repositories.idempotency import create_once
 from app.repositories.job_repository import JobRepository
 from app.schemas.evaluation import (
     EvaluationCreate,
@@ -41,12 +45,16 @@ class EvaluationService:
         self._db = db
         self._repo = JobRepository(db)
 
-    def create(self, payload: EvaluationCreate) -> JobResponse:
+    def create(self, payload: EvaluationCreate, key: str | None = None) -> JobResponse:
+        return create_once(self._db, "evaluations", key, payload, JobResponse,
+                           lambda: self._insert(payload))
+
+    def _insert(self, payload: EvaluationCreate) -> JobResponse:
         dataset = self._db.get(Dataset, payload.dataset_id)
         if dataset is None:
             raise NotFoundError(f"dataset {payload.dataset_id!r} not found")
         job = EvaluationJob(
-            id=f"job-{payload.dataset_id}-{len(dataset.jobs) + 1}",
+            id=f"job-{uuid.uuid4().hex[:24]}",
             dataset_id=payload.dataset_id,
             status="pending",
             providers=payload.providers,
@@ -55,14 +63,7 @@ class EvaluationService:
             temperature=payload.temperature,
         )
         self._repo.create_job(job)
-        return JobResponse(
-            job_id=job.id,
-            status=job.status,
-            dataset_id=job.dataset_id,
-            providers=job.providers,
-            evaluators=job.evaluators,
-            concurrency=job.concurrency,
-        )
+        return self.to_response(job)
 
     def run(self, job_id: str):
         """同步执行一个小型本地任务，并把每条样本结果写入数据库。
@@ -70,7 +71,7 @@ class EvaluationService:
         # ponytail: 先提供可复现的同步入口；需要吞吐量时再替换成队列/Worker。
         """
         job = self.get(job_id)
-        if job.status in TERMINAL_STATUSES:
+        if job.status in TERMINAL_STATUSES or job.status == "running":
             return job
         if job.status != "pending":
             raise BadRequestError(f"job {job_id!r} is not ready to run")
@@ -92,7 +93,6 @@ class EvaluationService:
         if not samples:
             raise BadRequestError("dataset 没有可执行的 samples")
 
-        self._repo.update_progress(job, "running")
         provider = ProviderFactory.create(
             LLMConfig(
                 provider=provider_name,
@@ -100,8 +100,17 @@ class EvaluationService:
                 temperature=job.temperature,
             )
         )
+        if not self._repo.transition(job, {"pending"}, "running"):
+            return job
         failed_runs = 0
         for index, sample in enumerate(samples):
+            # 独立查询实际状态，避免 ORM 身份映射缓存。收尾条件更新再兜底。
+            with self._db.no_autoflush:
+                state = self._db.scalar(select(EvaluationJob.status).where(EvaluationJob.id == job_id))
+            if state != "running":
+                self._db.rollback()
+                self._db.refresh(job)
+                return job
             run_status = "completed"
             score = 0.0
             actual = ""
@@ -158,9 +167,9 @@ class EvaluationService:
                 )
             )
 
-        self._db.commit()
         final_status = "completed_with_errors" if failed_runs else "completed"
-        return self._repo.update_progress(job, final_status)
+        self._repo.transition(job, {"running"}, final_status)
+        return job
 
     def transition(self, job_id: str, new_status: str) -> None:
         job = self._repo.get_job(job_id)
@@ -170,7 +179,8 @@ class EvaluationService:
             raise ValueError(
                 f"invalid transition {job.status!r} -> {new_status!r}"
             )
-        self._repo.update_progress(job, new_status)
+        if not self._repo.transition(job, {job.status}, new_status):
+            raise ValueError("job state changed concurrently")
 
     def get(self, job_id: str):
         """查询任务；不存在时使用统一业务异常。"""
@@ -209,7 +219,8 @@ class EvaluationService:
         job = self.get(job_id)
         if job.status in TERMINAL_STATUSES:
             return job
-        return self._repo.update_progress(job, "cancelled")
+        self._repo.transition(job, {"pending", "running"}, "cancelled")
+        return job
 
     def to_response(self, job) -> JobResponse:
         """把 ORM 任务转换为创建/取消接口共用的响应模型。"""

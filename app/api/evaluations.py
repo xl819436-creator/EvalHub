@@ -4,6 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import PlainTextResponse
 
+from app.repositories.idempotency import IdempotencyKey
 from app.api.dependencies import get_evaluation_service
 from app.schemas.evaluation import EvaluationCreate, JobResponse, JobStatusResponse
 from app.services.evaluation_service import EvaluationService
@@ -14,10 +15,11 @@ router = APIRouter(tags=["evaluations"])
 @router.post("/evaluations", status_code=202, response_model=JobResponse)
 def create_evaluation(
     payload: EvaluationCreate,
+    idempotency_key: IdempotencyKey = None,
     service: EvaluationService = Depends(get_evaluation_service),
 ) -> JobResponse:
     """创建评测任务。"""
-    return service.create(payload)
+    return service.create(payload, idempotency_key)
 
 
 @router.post("/evaluations/{job_id}/run", response_model=JobResponse)

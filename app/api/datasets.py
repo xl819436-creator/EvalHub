@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
+from app.repositories.idempotency import IdempotencyKey
 from app.api.dependencies import get_dataset_service
 from app.schemas.dataset import DatasetCreate, DatasetOut
 from app.services.dataset_service import DatasetService
@@ -32,10 +33,11 @@ def list_models() -> dict[str, list[str]]:
 @router.post("/datasets", status_code=201, response_model=DatasetOut)
 def create_dataset(
     payload: DatasetCreate,
+    idempotency_key: IdempotencyKey = None,
     service: DatasetService = Depends(get_dataset_service),
 ) -> DatasetOut:
     """创建数据集（业务在 service）。"""
-    return service.create(payload)
+    return service.create(payload, idempotency_key)
 
 
 @router.get("/datasets/{dataset_id}", response_model=DatasetOut)
