@@ -4,7 +4,7 @@ from evalhub_core.dataset_version import build_run_manifest
 
 
 def build_markdown_report(job_id: str, manifest: dict | None = None, groups: dict | None = None,
-                          failures: list[dict] | None = None) -> str:
+                          failures: list[dict] | None = None, *, score_label: str = "accuracy") -> str:
     manifest = manifest or build_run_manifest([])
     groups = groups or {}
     failures = failures or []
@@ -20,7 +20,7 @@ def build_markdown_report(job_id: str, manifest: dict | None = None, groups: dic
         f"- start_time: {manifest.get('start_time', '')}",
         "",
         "## 榜单（分组指标）",
-        "| category | total | success_rate | accuracy |",
+        f"| category | total | success_rate | {score_label} |",
         "|---|---|---|---|",
     ]
     for category, agg in groups.items():

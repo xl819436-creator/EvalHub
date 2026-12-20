@@ -20,7 +20,8 @@ from app.schemas.evaluation import (
     RunResponse,
 )
 from evalhub_core.report_builder import build_markdown_report
-from evalhub_core.evaluators import EvaluationItem, EvaluatorRegistry
+from evalhub_core.dataset_version import dataset_hash
+from evalhub_core.evaluators import EvaluationItem, EvaluatorRegistry, JsonSchemaEvaluator
 from evalhub_core.llm_config import LLMConfig
 from evalhub_core.llm_provider import ProviderFactory
 from evalhub_core.schemas import LLMRequest
@@ -61,6 +62,8 @@ class EvaluationService:
             evaluators=payload.evaluators,
             concurrency=payload.concurrency,
             temperature=payload.temperature,
+            output_schema=payload.output_schema,
+            dataset_hash=dataset_hash(dataset.samples or []),
         )
         self._repo.create_job(job)
         return self.to_response(job)
@@ -84,7 +87,10 @@ class EvaluationService:
                 f"provider {provider_name!r} 暂不支持本地执行，请使用 mock 或 dummy"
             )
         try:
-            evaluators = [EvaluatorRegistry.get(name) for name in job.evaluators]
+            evaluators = [
+                JsonSchemaEvaluator(job.output_schema) if name == "json_schema"
+                else EvaluatorRegistry.get(name) for name in job.evaluators
+            ]
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
 
@@ -93,6 +99,8 @@ class EvaluationService:
         if not samples:
             raise BadRequestError("dataset 没有可执行的 samples")
 
+        if job.dataset_hash and dataset_hash(samples) != job.dataset_hash:
+            raise BadRequestError("数据集与建单时的快照不一致")
         provider = ProviderFactory.create(
             LLMConfig(
                 provider=provider_name,
@@ -112,6 +120,7 @@ class EvaluationService:
                 self._db.refresh(job)
                 return job
             run_status = "completed"
+            scores = {}
             score = 0.0
             actual = ""
             expected = sample["expected_output"]
@@ -143,7 +152,8 @@ class EvaluationService:
                     )
                     for evaluator in evaluators:
                         item = evaluator.evaluate(item)
-                    score = sum(item.scores.values()) / len(item.scores)
+                    scores = item.scores
+                    score = sum(scores.values()) / len(scores)
                     if not item.passed:
                         run_status = "failed"
                         reason = item.reason
@@ -160,6 +170,7 @@ class EvaluationService:
                     sample_index=index,
                     status=run_status,
                     score=score,
+                    scores=scores,
                     input=sample["input"],
                     expected=expected_text,
                     actual=actual,
@@ -209,6 +220,8 @@ class EvaluationService:
                     sample_index=run.sample_index,
                     status=run.status,
                     score=run.score,
+                    scores=run.scores,
+                    reason=run.reason,
                 )
                 for run in runs
             ],
@@ -245,14 +258,14 @@ class EvaluationService:
             if run.status != "completed"
         ]
         manifest = {
-            "dataset_hash": "未由当前 API 持久化",
+            "dataset_hash": job.dataset_hash or "历史任务无快照",
             "git_commit": "未由当前 API 持久化",
             "provider": ", ".join(job.providers),
             "model": "未由当前 API 持久化",
             "seed": "未由当前 API 持久化",
             "start_time": "未由当前 API 持久化",
         }
-        return build_markdown_report(
+        report = build_markdown_report(
             job_id,
             manifest=manifest,
             groups={
@@ -263,6 +276,14 @@ class EvaluationService:
                 }
             },
             failures=failures,
+            score_label="mean_score",
+        )
+
+        return report + (
+            f"\n\n## 评分设置\n- evaluators: {', '.join(job.evaluators)}"
+            f"\n- temperature: {job.temperature}\n- concurrency: {job.concurrency}"
+            f"\n- output_schema: {json.dumps(job.output_schema, ensure_ascii=False, sort_keys=True)}"
+            "\n- mean_score 为各条综合得分的均值，逐项得分见任务详情 scores。\n"
         )
 
     @staticmethod

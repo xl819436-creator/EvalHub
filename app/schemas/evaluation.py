@@ -6,6 +6,7 @@ from typing import List
 from pydantic import ConfigDict, Field, field_validator
 
 from app.schemas.dataset import ApiModel
+from evalhub_core.evaluators import check_output_schema
 
 
 class EvaluationCreate(ApiModel):
@@ -14,6 +15,17 @@ class EvaluationCreate(ApiModel):
     evaluators: List[str] = Field(min_length=1)
     concurrency: int = Field(default=3, ge=1, le=20)
     temperature: float = Field(default=0.7, ge=0, le=2)
+
+    output_schema: dict | None = None
+
+    @field_validator("output_schema")
+    @classmethod
+    def validate_schema(cls, value, info):
+        if value is not None:
+            if "json_schema" not in info.data.get("evaluators", []):
+                raise ValueError("output_schema requires json_schema evaluator")
+            check_output_schema(value)
+        return value
 
     @field_validator("dataset_id")
     @classmethod
@@ -62,6 +74,8 @@ class RunResponse(ApiModel):
     sample_index: int = Field(ge=0)
     status: str
     score: float | None = None
+    scores: dict[str, float] | None = None
+    reason: str | None = None
 
 
 class JobStatusResponse(JobResponse):

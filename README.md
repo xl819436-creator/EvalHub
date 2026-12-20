@@ -56,6 +56,32 @@ docker compose up --build -d
 
 ## 当前状态
 
+### 创建、执行和评分的可复现实验
+
+在仓库根目录执行 `python -m pytest -q`。Python 3.12 本地全量 202 项通过。只看新增场景可运行
+`python -m pytest -q tests/test_creation_and_races.py tests/test_schema_contract.py`。
+
+- 给 `POST /datasets` 和 `POST /evaluations` 传 `Idempotency-Key`（1–128 位英文字母、数字、下划线或连字符）。SQLite 在同一短事务内保存资源、规范化请求摘要与创建响应。同接口同键同内容回放原响应，参数冲突返回 409，当前进度请用 GET 查询。键按接口隔离，单用户本地使用，暂无租户和过期机制。可另传 `X-Request-Id` 追踪调用。
+- 只有成功将 pending 条件更新为 running 的请求能执行。并行调用返回当前状态。取消后停止调度后续样本，已发出的调用无法撤回。整批结果与终态同事务提交，若取消先提交，未提交的结果会回滚。进程硬退出后的 running 任务需要人工核对，尚无自动租约接管。
+- 创建任务时保存数据集内容哈希，运行前复核。已有数据库启动时自动增加可空列。任务详情返回逐项 scores 和失败原因。报告中的 mean_score 为综合均分，不能当成内容准确率。
+- 创建任务可带以下字段。省略 output_schema 时要求输出为 JSON 对象。显式规则使用 Draft 2020-12 的本地子集，支持嵌套对象、数组、必填、类型、枚举和数值或长度边界。外部引用和不支持的关键字会在建单前返回 422。
+
+```json
+{
+  "dataset_id": "ds-1", "providers": ["mock"],
+  "evaluators": ["exact_match", "json_schema"],
+  "output_schema": {
+    "type": "object", "required": ["answer"],
+    "properties": {"answer": {"type": "integer", "enum": [1, 2]}},
+    "additionalProperties": false
+  }
+}
+```
+
+若标准答案和模型输出都是普通文本 `Mock response: hi`，内容得 1、格式得 0，综合分 0.5，该样本失败。mock 与 dummy 仍为本地同步执行，不会发起付费调用。
+
+### 历史基线
+
 - 代码基线已推进到 Day 27 收尾；本次 API 闭环补全后全量测试为 `188 passed`，基准实验完成（见 [docs/benchmark.md](docs/benchmark.md)），空目录复现通过。
 - tag `v0.1.0` 已创建并推送；GitHub Release 发布后即完成 v0.1.0 交付。
 - 本 README 描述的是当前工作树；个人学习 Day 是否完成，仍以学习记录和验收结果为准。

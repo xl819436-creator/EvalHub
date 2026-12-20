@@ -39,7 +39,13 @@ def ensure_schema() -> None:
             connection.execute(
                 text("ALTER TABLE evaluation_jobs ADD COLUMN temperature FLOAT NOT NULL DEFAULT 0.7")
             )
+        if "output_schema" not in job_columns:
+            connection.execute(text("ALTER TABLE evaluation_jobs ADD COLUMN output_schema JSON"))
+        if "dataset_hash" not in job_columns:
+            connection.execute(text("ALTER TABLE evaluation_jobs ADD COLUMN dataset_hash VARCHAR(64)"))
         run_columns = {column["name"] for column in inspect(engine).get_columns("evaluation_runs")}
+        if "scores" not in run_columns:
+            connection.execute(text("ALTER TABLE evaluation_runs ADD COLUMN scores JSON"))
         for column_name in ("input", "expected", "actual", "reason"):
             if column_name not in run_columns:
                 connection.execute(

@@ -5,6 +5,7 @@
 - 400/401/403/404/422（客户端错误）→ 不重试，立即失败
 """
 
+import math
 import random
 from dataclasses import dataclass
 from typing import Optional
@@ -26,7 +27,8 @@ def parse_retry_after(header_value: Optional[str]) -> Optional[float]:
         return None
     value = header_value.strip()
     try:
-        return float(value)
+        seconds = float(value)
+        return seconds if math.isfinite(seconds) and seconds >= 0 else None
     except ValueError:
         # HTTP 日期形式（如 Wed, 21 Oct 2026 07:28:00 GMT）不处理，走默认退避
         return None
@@ -52,4 +54,4 @@ class RetryPolicy:
         delay = min(self.base_delay * (2 ** (attempt - 1)), self.max_delay)
         if self.jitter:
             delay *= random.uniform(0.5, 1.5)
-        return delay
+        return min(delay, self.max_delay)

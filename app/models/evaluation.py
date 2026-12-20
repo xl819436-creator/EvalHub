@@ -18,6 +18,9 @@ class EvaluationJob(Base):
     concurrency: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
     temperature: Mapped[float] = mapped_column(Float, nullable=False, default=0.7)
 
+    output_schema: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    dataset_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
     dataset: Mapped["Dataset"] = relationship(back_populates="jobs")
     runs: Mapped[list["EvaluationRun"]] = relationship(
         back_populates="job", cascade="all, delete-orphan"
@@ -32,6 +35,7 @@ class EvaluationRun(Base):
     sample_index: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     score: Mapped[float | None] = mapped_column(nullable=True)
+    scores: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     input: Mapped[str | None] = mapped_column(Text, nullable=True)
     expected: Mapped[str | None] = mapped_column(Text, nullable=True)
     actual: Mapped[str | None] = mapped_column(Text, nullable=True)
